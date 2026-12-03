@@ -1132,7 +1132,7 @@ let defaultFirebaseConfig = {
       if (migracionIntentada || !isAdminActive || !navigator.onLine) return;
       migracionIntentada = true;
       try {
-        const r = await firebase.functions().httpsCallable('migrarSeguridad')();
+       const r = await firebase.functions().httpsCallable('migrarSeguridad')({ dbUrl: FIREBASE_URL });
         const n = r && r.data ? r.data.movidos : 0;
         if (n > 0) showToast('Datos protegidos', `Se movieron ${n} colaborador(es) a una zona privada.`, 'success');
       } catch (e) {
@@ -2924,7 +2924,7 @@ let defaultFirebaseConfig = {
         try {
           await asegurarSesionAnonima();
           const info = await Promise.race([
-            firebase.functions().httpsCallable('consultarAccesoColaborador')({ empleadoId: emp.id, realDeviceToken: currentDeviceToken }),
+           firebase.functions().httpsCallable('consultarAccesoColaborador')({ empleadoId: emp.id, realDeviceToken: currentDeviceToken, dbUrl: FIREBASE_URL }), 
             new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000))
           ]);
           const d = (info && info.data) || {};
@@ -3003,14 +3003,17 @@ let defaultFirebaseConfig = {
         await asegurarSesionAnonima();
         const iniciar = firebase.functions().httpsCallable('iniciarSesionColaborador');
         const resp = await Promise.race([
-          iniciar({
-            empleadoId: emp.id,
-            pin: pin,
-            realDeviceToken: currentDeviceToken,
-            ts: ts,
-            huella: prueba.huella || null,
-            sinBiometria: prueba.sinBiometria === true
-          }),
+  iniciar({
+    empleadoId: emp.id,
+    pin: pin,
+    realDeviceToken: currentDeviceToken,
+    ts: ts,
+    huella: prueba.huella || null,
+    sinBiometria: prueba.sinBiometria === true,
+    dbUrl: FIREBASE_URL
+  }),
+  new Promise((_, rej) => setTimeout(() => rej({ code: 'functions/deadline-exceeded', message: 'Tiempo de espera agotado' }), 15000))
+]);
           new Promise((_, rej) => setTimeout(() => rej({ code: 'functions/deadline-exceeded', message: 'Tiempo de espera agotado' }), 15000))
         ]);
         const dat = (resp && resp.data) || {};
@@ -3440,21 +3443,22 @@ let defaultFirebaseConfig = {
         : currentDeviceToken;
 
       const ahoraLocal = ahoraHuella;
-      const payloadServidor = {
-        empleadoId: emp.id,
-        tipo: selectedEventType,
-        pin: pinVal,
-        deviceToken: tokenParaServidor,
-        realDeviceToken: currentDeviceToken,
-        v: 2,
-        huella: pruebaHuella.huella || null,
-        sinBiometria: pruebaHuella.sinBiometria === true,
-        location: currentLocation ? { ...currentLocation } : { lat: 'N/A', lng: 'N/A', accuracy: 0 },
-        offlineTimestamp: ahoraLocal.getTime(),
-        offlineDate: formatoFechaLocal(ahoraLocal),
-        offlineTime: ahoraLocal.toLocaleTimeString('es-MX', { hour12: true })
-      };
-
+    
+const payloadServidor = {
+  empleadoId: emp.id,
+  tipo: selectedEventType,
+  pin: pinVal,
+  deviceToken: tokenParaServidor,
+  realDeviceToken: currentDeviceToken,
+  v: 2,
+  huella: pruebaHuella.huella || null,
+  sinBiometria: pruebaHuella.sinBiometria === true,
+  location: currentLocation ? { ...currentLocation } : { lat: 'N/A', lng: 'N/A', accuracy: 0 },
+  offlineTimestamp: ahoraLocal.getTime(),
+  offlineDate: formatoFechaLocal(ahoraLocal),
+  offlineTime: ahoraLocal.toLocaleTimeString('es-MX', { hour12: true }),
+  dbUrl: FIREBASE_URL
+};
       try {
         if (!navigator.onLine) {
           throw { code: 'functions/unavailable', message: 'Sin conexión a internet' };
